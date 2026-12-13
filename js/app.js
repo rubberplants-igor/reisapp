@@ -1,6 +1,6 @@
-import { store, uid, auth } from './store.js?v=5';
-import { seedTrips } from './seed.js?v=5';
-import { lokaal, lokaalAanwezig, lokaalWissen } from './lokaal.js?v=5';
+import { store, uid, auth } from './store.js?v=6';
+import { seedTrips } from './seed.js?v=6';
+import { lokaal, lokaalAanwezig, lokaalWissen } from './lokaal.js?v=6';
 
 const GEZIN = ['Igor', 'Sandra', 'Elize', 'Norah'];
 const VERVOER = ['Auto', 'Camper', 'Vliegen', 'Trein', 'Fiets'];
@@ -197,12 +197,34 @@ const LEEG = {
   slapen: 'Nog geen verblijf. Geboekt? Zet het hier, dan staat het bij de reis.'
 };
 
-// Voorstellen van Claude per reis en soort, alleen in het geheugen tot je ze bewaart.
-const voorstellen = {};
+// Voorstellen van Claude per reis en soort. Ze worden bij de reis bewaard (trip.voorstellen),
+// zodat ze niet bij elk openen opnieuw geld kosten. Tijdens het zoeken of bij een fout staat
+// de tijdelijke stand in bezigFout.
+const bezigFout = {};
+const autoGeprobeerd = new Set();
+const vsVan = (t, cat) => bezigFout[`${t.id}:${cat}`] || (t.voorstellen && t.voorstellen[cat]) || null;
+
+async function zoekTips(tripId, cat, extra) {
+  const sleutel = `${tripId}:${cat}`;
+  if (bezigFout[sleutel] && bezigFout[sleutel].bezig) return;
+  bezigFout[sleutel] = { bezig: true, extra };
+  render();
+  try {
+    const r = await store.tips(await store.getTrip(tripId), cat, extra);
+    const t = await store.getTrip(tripId);
+    t.voorstellen = t.voorstellen || {};
+    t.voorstellen[cat] = { extra, lijst: r.voorstellen || [], afgevallen: r.afgevallen || 0, datum: new Date().toISOString() };
+    await store.saveTrip(t);
+    delete bezigFout[sleutel];
+  } catch (err) {
+    bezigFout[sleutel] = { extra, fout: err.message || String(err) };
+  }
+  render();
+}
 const ZOEK_TEKST = { doen: 'Zoek dingen om te doen', eten: 'Zoek lunch en diner', slapen: 'Zoek verblijf' };
 
 function zoekBlok(t, cat) {
-  const v = voorstellen[`${t.id}:${cat}`];
+  const v = vsVan(t, cat);
   const kop = `
     <form id="zoekform" class="card stack" data-trip="${t.id}" data-cat="${cat}">
       <label class="lbl" for="zoekextra" style="margin:0">Tips laten voorstellen door Claude</label>
@@ -237,7 +259,7 @@ let kaart = null;       // Leaflet-kaart die nu getoond wordt
 const geoGeprobeerd = new Set();
 
 function kaartBlok(t, cat, lijst) {
-  const v = voorstellen[`${t.id}:${cat}`];
+  const v = vsVan(t, cat);
   const punten = [
     ...lijst.filter((x) => x.lat != null).map((x) => ({ ...x, soortPunt: 'tip' })),
     ...((v && v.lijst) || []).filter((x) => x.lat != null && !x.bewaard).map((x, i) => ({ ...x, soortPunt: 'voorstel', i: v.lijst.indexOf(x) }))
@@ -369,6 +391,12 @@ function scReis(t, tab) {
     if (los.length) inhoud += `<div class="card stack"><h3>Nog niet ingepland</h3>${los.map((x) => `<a href="#/tip/${t.id}/${x.cat}/${x.id}" class="row between" style="color:inherit;min-height:36px"><span>${esc(x.titel)}</span>${x.fav ? '<span class="pill ok">favoriet</span>' : ''}</a>`).join('')}</div>`;
   } else {
     const lijst = t.tips.filter((x) => x.cat === tab);
+    // Leeg tabblad zonder voorstellen: één keer vanzelf laten zoeken.
+    const ak = `${t.id}:${tab}`;
+    if (!lijst.length && !vsVan(t, tab) && !autoGeprobeerd.has(ak)) {
+      autoGeprobeerd.add(ak);
+      setTimeout(() => zoekTips(t.id, tab, ''), 0);
+    }
     inhoud = kaartBlok(t, tab, lijst) + (lijst.length ? `<div class="stack">${lijst.map((x) => tipKaart(t, x)).join('')}</div>` : `<div class="card"><p class="muted" style="margin:0">${LEEG[tab]}</p></div>`)
       + `<a class="btn dashed block" href="#/tip/${t.id}/${tab}">+ Tip zelf toevoegen</a>`
       + zoekBlok(t, tab);
@@ -524,16 +552,23 @@ document.addEventListener('click', async (e) => {
   }
   if (action === 'uitloggen') { await auth.uitloggen(); ik = null; go('#/'); return render(); }
   if (action === 'opnieuw') return render();
-  if (action === 'wisVoorstellen') { delete voorstellen[`${tripId}:${el.dataset.cat}`]; return render(); }
+  if (action === 'wisVoorstellen') {
+    const cat = el.dataset.cat;
+    delete bezigFout[`${tripId}:${cat}`];
+    const t = await store.getTrip(tripId);
+    if (t.voorstellen) { delete t.voorstellen[cat]; await store.saveTrip(t); }
+    autoGeprobeerd.add(`${tripId}:${cat}`);
+    return render();
+  }
   if (action === 'bewaarVoorstel') {
-    const v = voorstellen[`${tripId}:${el.dataset.cat}`];
-    const x = v && v.lijst[Number(el.dataset.i)];
-    if (!x || x.bewaard) return;
     el.disabled = true;
     const t = await store.getTrip(tripId);
+    const v = t.voorstellen && t.voorstellen[el.dataset.cat];
+    const x = v && v.lijst[Number(el.dataset.i)];
+    if (!x || x.bewaard) return render();
     t.tips.push({ id: uid(), fav: false, cat: x.cat, titel: x.titel, info: x.info, label: x.label, soort: x.soort, dag: x.dag, dagdeel: x.dagdeel, link: x.link, website: x.website, lat: x.lat ?? null, lng: x.lng ?? null, bron: 'claude' });
-    await store.saveTrip(t);
     x.bewaard = true;
+    await store.saveTrip(t);
     return render();
   }
   if (action === 'overzetten') {
@@ -647,20 +682,7 @@ async function verwerk(f) {
       return show(scLogin(modus, nl, email), null);
     }
   }
-  if (f.id === 'zoekform') {
-    const sleutel = `${f.dataset.trip}:${f.dataset.cat}`;
-    const extra = val('extra');
-    voorstellen[sleutel] = { bezig: true, extra };
-    render();
-    try {
-      const t = await store.getTrip(f.dataset.trip);
-      const r = await store.tips(t, f.dataset.cat, extra);
-      voorstellen[sleutel] = { extra, lijst: r.voorstellen || [], afgevallen: r.afgevallen || 0 };
-    } catch (err) {
-      voorstellen[sleutel] = { extra, fout: err.message || String(err) };
-    }
-    return render();
-  }
+  if (f.id === 'zoekform') return zoekTips(f.dataset.trip, f.dataset.cat, val('extra'));
   if (f.id === 'wwform') {
     try { await auth.nieuwWachtwoord(val('wachtwoord')); }
     catch (err) { return show(scNieuwWachtwoord('Dat lukte niet: ' + err.message), null); }
