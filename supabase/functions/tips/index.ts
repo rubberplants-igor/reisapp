@@ -95,6 +95,7 @@ function prompt(t: Trip, cat: string, extra: string): string {
 type Plek = {
   id: string; displayName?: { text: string }; formattedAddress?: string; businessStatus?: string;
   rating?: number; userRatingCount?: number; googleMapsUri?: string; websiteUri?: string;
+  location?: { latitude: number; longitude: number };
   regularOpeningHours?: { periods?: { open: { day: number; hour: number; minute: number }; close?: { day: number; hour: number; minute: number } }[] };
 };
 
@@ -104,7 +105,7 @@ async function zoekPlek(naam: string, plaats: string, key: string): Promise<Plek
     headers: {
       "Content-Type": "application/json",
       "X-Goog-Api-Key": key,
-      "X-Goog-FieldMask": "places.id,places.displayName,places.formattedAddress,places.businessStatus,places.rating,places.userRatingCount,places.googleMapsUri,places.websiteUri,places.regularOpeningHours",
+      "X-Goog-FieldMask": "places.id,places.displayName,places.formattedAddress,places.businessStatus,places.rating,places.userRatingCount,places.googleMapsUri,places.websiteUri,places.regularOpeningHours,places.location",
     },
     body: JSON.stringify({ textQuery: `${naam}, ${plaats}`, languageCode: "nl", regionCode: "NL", maxResultCount: 1 }),
   });
@@ -150,10 +151,25 @@ Deno.serve(async (req) => {
 
   const anthropicKey = Deno.env.get("ANTHROPIC_API_KEY");
   const placesKey = Deno.env.get("GOOGLE_PLACES_KEY");
-  if (!anthropicKey || !placesKey) return json({ fout: "De sleutels voor Claude en Google Places zijn nog niet ingesteld in Supabase." }, 500);
 
-  let body: { trip?: Trip; cat?: string; extra?: string };
+  let body: { trip?: Trip; cat?: string; extra?: string; actie?: string; plaats?: string; items?: { id: string; titel: string }[] };
   try { body = await req.json(); } catch { return json({ fout: "Ongeldige aanvraag" }, 400); }
+
+  // Alleen coördinaten opzoeken voor tips die al in de reis staan (voor de kaart), zonder Claude.
+  if (body.actie === "coordinaten") {
+    if (!placesKey) return json({ fout: "De sleutel voor Google Places is nog niet ingesteld in Supabase." }, 500);
+    const plaats = String(body.plaats || "").slice(0, 100);
+    const items = (body.items || []).slice(0, 25);
+    const res = await Promise.allSettled(items.map((it) => zoekPlek(String(it.titel).slice(0, 120), plaats, placesKey)));
+    return json({
+      punten: items.map((it, i) => {
+        const r = res[i];
+        const loc = r.status === "fulfilled" ? r.value?.location : undefined;
+        return { id: it.id, lat: loc?.latitude ?? null, lng: loc?.longitude ?? null, link: r.status === "fulfilled" ? r.value?.googleMapsUri || "" : "" };
+      }),
+    });
+  }
+  if (!anthropicKey || !placesKey) return json({ fout: "De sleutels voor Claude en Google Places zijn nog niet ingesteld in Supabase." }, 500);
   const trip = body.trip;
   const cat = body.cat || "";
   if (!trip || !trip.bestemming || !CAT_UITLEG[cat]) return json({ fout: "Reis met bestemming en soort (doen, eten, slapen) nodig" }, 400);
@@ -210,6 +226,7 @@ Deno.serve(async (req) => {
       info: `${v.waarom}${p.formattedAddress ? `\n${p.formattedAddress}` : ""}${score}`,
       label, soort, dag, dagdeel, cat,
       link: p.googleMapsUri || "", website: p.websiteUri || "",
+      lat: p.location?.latitude ?? null, lng: p.location?.longitude ?? null,
     });
   });
 

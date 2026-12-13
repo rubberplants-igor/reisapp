@@ -1,6 +1,6 @@
-import { store, uid, auth } from './store.js?v=4';
-import { seedTrips } from './seed.js?v=4';
-import { lokaal, lokaalAanwezig, lokaalWissen } from './lokaal.js?v=4';
+import { store, uid, auth } from './store.js?v=5';
+import { seedTrips } from './seed.js?v=5';
+import { lokaal, lokaalAanwezig, lokaalWissen } from './lokaal.js?v=5';
 
 const GEZIN = ['Igor', 'Sandra', 'Elize', 'Norah'];
 const VERVOER = ['Auto', 'Camper', 'Vliegen', 'Trein', 'Fiets'];
@@ -231,6 +231,94 @@ function zoekBlok(t, cat) {
     </div>`;
 }
 
+// ---------- kaart (Leaflet + OpenStreetMap, geen sleutel nodig) ----------
+let kaartData = null;   // punten voor de kaart op het huidige scherm
+let kaart = null;       // Leaflet-kaart die nu getoond wordt
+const geoGeprobeerd = new Set();
+
+function kaartBlok(t, cat, lijst) {
+  const v = voorstellen[`${t.id}:${cat}`];
+  const punten = [
+    ...lijst.filter((x) => x.lat != null).map((x) => ({ ...x, soortPunt: 'tip' })),
+    ...((v && v.lijst) || []).filter((x) => x.lat != null && !x.bewaard).map((x, i) => ({ ...x, soortPunt: 'voorstel', i: v.lijst.indexOf(x) }))
+  ];
+  const zoeken = t.tips.some((x) => x.lat == null && !x.geo);
+  kaartData = { tripId: t.id, cat, punten, zoeken };
+  if (!punten.length && !zoeken) return '';
+  return `<div class="kaartwrap">
+      <div id="kaart" role="region" aria-label="Kaart met ${cat === 'eten' ? 'eetplekken' : cat === 'slapen' ? 'verblijf' : 'dingen om te doen'}"></div>
+      <div class="legenda muted small"><span><i class="stip tip"></i>bewaard</span><span><i class="stip voorstel"></i>voorstel</span>${zoeken ? '<span id="kaartstatus">Plekken worden op de kaart gezet…</span>' : ''}</div>
+    </div>`;
+}
+
+let leafletBelofte = null;
+function laadLeaflet() {
+  if (window.L) return Promise.resolve(window.L);
+  if (leafletBelofte) return leafletBelofte;
+  leafletBelofte = new Promise((res, rej) => {
+    const css = document.createElement('link');
+    css.rel = 'stylesheet'; css.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+    css.integrity = 'sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY='; css.crossOrigin = '';
+    document.head.appendChild(css);
+    const js = document.createElement('script');
+    js.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+    js.integrity = 'sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo='; js.crossOrigin = '';
+    js.onload = () => res(window.L); js.onerror = () => { leafletBelofte = null; rej(new Error('Kaart kon niet laden')); };
+    document.head.appendChild(js);
+  });
+  return leafletBelofte;
+}
+
+function popupHtml(p, d) {
+  const knop = p.soortPunt === 'voorstel'
+    ? `<button class="btn" style="min-height:36px;margin-top:6px" data-action="bewaarVoorstel" data-trip="${d.tripId}" data-cat="${d.cat}" data-i="${p.i}">Bewaar</button>`
+    : `<a href="#/tip/${d.tripId}/${p.cat}/${p.id}">Open tip</a>`;
+  return `<strong>${esc(p.titel)}</strong>${p.label ? `<br><span class="pill ${esc(p.soort || 'info')}">${esc(p.label)}</span>` : ''}
+    <div class="links" style="margin-top:4px">${knop}${veiligeLink(p.link) ? `<a href="${esc(p.link)}" target="_blank" rel="noopener">Google Maps</a>` : ''}</div>`;
+}
+
+async function tekenKaart() {
+  if (kaart) { kaart.remove(); kaart = null; }
+  const el = document.getElementById('kaart');
+  const d = kaartData;
+  if (!el || !d) return;
+  let L;
+  try { L = await laadLeaflet(); } catch (err) { el.innerHTML = `<p class="muted" style="padding:12px">${esc(err.message)}</p>`; return; }
+  if (!document.body.contains(el)) return;
+  kaart = L.map(el, { scrollWheelZoom: false, tap: true });
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(kaart);
+  const lagen = d.punten.map((p) => L.marker([p.lat, p.lng], {
+    icon: L.divIcon({ className: '', html: `<i class="stip groot ${p.soortPunt}"></i>`, iconSize: [22, 22], iconAnchor: [11, 11] }),
+    title: p.titel, alt: p.titel
+  }).bindPopup(popupHtml(p, d)).addTo(kaart));
+  if (lagen.length) kaart.fitBounds(L.featureGroup(lagen).getBounds().pad(0.2), { maxZoom: 15 });
+  else kaart.setView([52.1, 5.3], 7);
+  if (d.zoeken) zoekCoordinaten(d.tripId);
+}
+
+// Tips zonder coördinaten één keer opzoeken via Google Places en opslaan bij de reis.
+async function zoekCoordinaten(tripId) {
+  if (geoGeprobeerd.has(tripId)) return;
+  geoGeprobeerd.add(tripId);
+  const status = () => document.getElementById('kaartstatus');
+  try {
+    const t = await store.getTrip(tripId);
+    const open = t.tips.filter((x) => x.lat == null && !x.geo);
+    if (!open.length) return;
+    const r = await store.coordinaten(t.bestemming, open.map((x) => ({ id: x.id, titel: x.titel })));
+    for (const p of r.punten || []) {
+      const tip = t.tips.find((x) => x.id === p.id);
+      if (!tip) continue;
+      if (p.lat != null) { tip.lat = p.lat; tip.lng = p.lng; if (!tip.link && p.link) tip.link = p.link; }
+      else tip.geo = 'niet gevonden';
+    }
+    await store.saveTrip(t);
+    if (location.hash.includes(tripId)) render();
+  } catch (err) {
+    if (status()) status().textContent = 'Plekken konden niet op de kaart: ' + (err.message || err);
+  }
+}
+
 function scReis(t, tab) {
   const heroSub = [wanneer(t), wieTekst(t), t.vervoer].filter(Boolean).join(' · ');
   const hero = `
@@ -281,7 +369,7 @@ function scReis(t, tab) {
     if (los.length) inhoud += `<div class="card stack"><h3>Nog niet ingepland</h3>${los.map((x) => `<a href="#/tip/${t.id}/${x.cat}/${x.id}" class="row between" style="color:inherit;min-height:36px"><span>${esc(x.titel)}</span>${x.fav ? '<span class="pill ok">favoriet</span>' : ''}</a>`).join('')}</div>`;
   } else {
     const lijst = t.tips.filter((x) => x.cat === tab);
-    inhoud = (lijst.length ? `<div class="stack">${lijst.map((x) => tipKaart(t, x)).join('')}</div>` : `<div class="card"><p class="muted" style="margin:0">${LEEG[tab]}</p></div>`)
+    inhoud = kaartBlok(t, tab, lijst) + (lijst.length ? `<div class="stack">${lijst.map((x) => tipKaart(t, x)).join('')}</div>` : `<div class="card"><p class="muted" style="margin:0">${LEEG[tab]}</p></div>`)
       + `<a class="btn dashed block" href="#/tip/${t.id}/${tab}">+ Tip zelf toevoegen</a>`
       + zoekBlok(t, tab);
   }
@@ -372,9 +460,12 @@ function navHtml(actief) {
 async function show(html, nav) {
   fotoUrls.forEach((u) => URL.revokeObjectURL(u));
   fotoUrls = [];
+  if (kaart) { kaart.remove(); kaart = null; }
+  if (!html.includes('id="kaart"')) kaartData = null;
   $app.innerHTML = html;
   $nav.innerHTML = nav ? navHtml(nav) : '';
   if (location.hash !== lastRoute) { window.scrollTo(0, 0); lastRoute = location.hash; }
+  if (document.getElementById('kaart')) tekenKaart();
   for (const img of $app.querySelectorAll('img[data-foto]')) {
     const blob = await store.fotoGet(img.dataset.foto);
     if (blob) { const u = URL.createObjectURL(blob); fotoUrls.push(u); img.src = u; img.removeAttribute('width'); img.removeAttribute('height'); }
@@ -440,7 +531,7 @@ document.addEventListener('click', async (e) => {
     if (!x || x.bewaard) return;
     el.disabled = true;
     const t = await store.getTrip(tripId);
-    t.tips.push({ id: uid(), fav: false, cat: x.cat, titel: x.titel, info: x.info, label: x.label, soort: x.soort, dag: x.dag, dagdeel: x.dagdeel, link: x.link, website: x.website, bron: 'claude' });
+    t.tips.push({ id: uid(), fav: false, cat: x.cat, titel: x.titel, info: x.info, label: x.label, soort: x.soort, dag: x.dag, dagdeel: x.dagdeel, link: x.link, website: x.website, lat: x.lat ?? null, lng: x.lng ?? null, bron: 'claude' });
     await store.saveTrip(t);
     x.bewaard = true;
     return render();

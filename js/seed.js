@@ -1,7 +1,7 @@
 // Startgegevens bij het eerste gebruik op een toestel.
 // Delft-tips gecontroleerd op 13-12-2026 (openingstijden rond de feestdagen vlak vooraf nog checken).
 
-import { uid } from './store.js?v=4';
+import { uid } from './store.js?v=5';
 
 const tip = (cat, titel, info, label, soort, dag = '', dagdeel = '', fav = false) =>
   ({ id: uid(), cat, titel, info, label, soort, dag, dagdeel, fav });

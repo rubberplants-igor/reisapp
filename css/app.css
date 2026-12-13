@@ -119,3 +119,11 @@ legend { font-size: 14px; font-weight: 700; margin-bottom: 8px; padding: 0; }
 .tip .info { white-space: pre-line; }
 .links { display: flex; gap: 14px; margin-top: 6px; font-size: 14px; font-weight: 700; }
 .links a { min-height: 32px; display: inline-flex; align-items: center; }
+.kaartwrap { margin: 0 0 12px; }
+#kaart { height: 280px; border-radius: 16px; overflow: hidden; border: 1px solid rgba(30,36,34,.12); background: #E3F1EF; z-index: 0; }
+.legenda { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 6px; align-items: center; }
+.stip { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.25); }
+.stip.groot { width: 18px; height: 18px; margin: 0; }
+.stip.tip { background: #0E6E66; }
+.stip.voorstel { background: #E0A100; }
+.leaflet-popup-content { font-family: 'DM Sans', system-ui, sans-serif; font-size: 14px; }
