@@ -89,6 +89,13 @@ create policy "gezin verwijdert fotos" on storage.objects
 create or replace function public.ping() returns text language sql stable as $$ select 'ok' $$;
 grant execute on function public.ping() to anon;
 
+-- 7. Rechten voor ingelogde gebruikers (nieuwe Supabase-projecten geven die niet automatisch).
+--    De regels hierboven (is_gezin) bepalen daarna nog steeds wie echt iets ziet.
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on public.trips, public.moments, public.app_meta to authenticated;
+grant select on public.gezin to authenticated;
+grant execute on function public.is_gezin() to authenticated;
+
 -- 6. DE GEZINSLEDEN: vervang de vier voorbeeldadressen door de echte en druk op Run
 insert into public.gezin (email, naam) values
   (lower('igor@voorbeeld.nl'),   'Igor'),
