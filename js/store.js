@@ -2,7 +2,7 @@
 // Toegang regelen de regels in supabase/schema.sql: alleen ingelogde gezinsleden.
 
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
-import { SUPABASE_URL, SUPABASE_KEY } from './config.js?v=3';
+import { SUPABASE_URL, SUPABASE_KEY } from './config.js?v=4';
 
 export const sb = createClient(SUPABASE_URL, SUPABASE_KEY, {
   auth: { flowType: 'pkce', persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
@@ -77,6 +77,18 @@ export const store = {
     fotoCache.set(id, data);
     return data;
   }
+};
+
+// ---------- tips van Claude (serverfunctie "tips" in Supabase) ----------
+store.tips = async (trip, cat, extra) => {
+  const { data, error } = await sb.functions.invoke('tips', { body: { trip, cat, extra } });
+  if (error) {
+    let tekst = error.message;
+    try { const j = await error.context.json(); if (j && j.fout) tekst = j.fout; } catch { /* geen JSON */ }
+    if (/failed to send|not found|404/i.test(tekst)) tekst = 'De tipfunctie is nog niet geïnstalleerd in Supabase.';
+    throw new Error(tekst);
+  }
+  return data;
 };
 
 // ---------- inloggen ----------

@@ -8,7 +8,9 @@ Gebruik op de iPhone: open de site in Safari → Deel → **Zet op beginscherm**
 
 **Nu:** inloggen per gezinslid en gedeelde reizen, tips, planning en dagboek met foto's via Supabase (gratis versie). Alleen e-mailadressen op de gezinslijst kunnen een account maken; de toegangsregels staan in `supabase/schema.sql`.
 
-**Volgt:** privélink voor familie, en tips en ideeën via Claude, gecontroleerd met Google Places, via een serverfunctie. Geheime sleutels staan nooit in deze repo (de publishable key in `js/config.js` is bedoeld om openbaar te zijn).
+**Tips van Claude:** serverfunctie `supabase/functions/tips` (Claude Opus 5.5 stelt voor, Google Places controleert bestaan, openingstijden en ligging). Geheimen `ANTHROPIC_API_KEY` en `GOOGLE_PLACES_KEY` staan alleen in Supabase (Edge Functions → Secrets).
+
+**Volgt:** privélink voor familie en bestemmingsideeën voor reizen zonder bestemming. Geheime sleutels staan nooit in deze repo (de publishable key in `js/config.js` is bedoeld om openbaar te zijn).
 
 Een GitHub Action (`.github/workflows/wekker.yml`) roept het project om de drie dagen aan, zodat het gratis project niet in slaap valt.
 

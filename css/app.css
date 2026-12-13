@@ -116,3 +116,6 @@ legend { font-size: 14px; font-weight: 700; margin-bottom: 8px; padding: 0; }
 #nav a { min-height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 12px; font-weight: 700; color: var(--muted); }
 #nav a[aria-current="page"] { color: var(--accent-dark); }
 #nav svg { width: 22px; height: 22px; }
+.tip .info { white-space: pre-line; }
+.links { display: flex; gap: 14px; margin-top: 6px; font-size: 14px; font-weight: 700; }
+.links a { min-height: 32px; display: inline-flex; align-items: center; }

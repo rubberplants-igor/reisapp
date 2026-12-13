@@ -1,6 +1,6 @@
-import { store, uid, auth } from './store.js?v=3';
-import { seedTrips } from './seed.js?v=3';
-import { lokaal, lokaalAanwezig, lokaalWissen } from './lokaal.js?v=3';
+import { store, uid, auth } from './store.js?v=4';
+import { seedTrips } from './seed.js?v=4';
+import { lokaal, lokaalAanwezig, lokaalWissen } from './lokaal.js?v=4';
 
 const GEZIN = ['Igor', 'Sandra', 'Elize', 'Norah'];
 const VERVOER = ['Auto', 'Camper', 'Vliegen', 'Trein', 'Fiets'];
@@ -170,23 +170,66 @@ function scTripForm(t) {
     </form>`;
 }
 
+const veiligeLink = (u) => /^https:\/\//.test(u || '') ? u : '';
+const linkjes = (x) => {
+  const kaart = veiligeLink(x.link), web = veiligeLink(x.website);
+  return kaart || web ? `<span class="links">${kaart ? `<a href="${esc(kaart)}" target="_blank" rel="noopener">Kaart</a>` : ''}${web ? `<a href="${esc(web)}" target="_blank" rel="noopener">Website</a>` : ''}</span>` : '';
+};
+
 function tipKaart(t, tip) {
   return `
     <div class="card tip">
-      <a class="body" href="#/tip/${t.id}/${tip.cat}/${tip.id}" style="color:inherit">
-        <span class="titel">${esc(tip.titel)}</span>
-        ${tip.info ? `<span class="info">${esc(tip.info)}</span>` : ''}
-        <span class="meta">${tip.label ? `<span class="pill ${esc(tip.soort || 'info')}">${esc(tip.label)}</span>` : ''}${tip.dag ? `<span class="pill info">${esc(fmt(tip.dag))}${tip.dagdeel ? ' · ' + esc(tip.dagdeel.toLowerCase()) : ''}</span>` : ''}</span>
-      </a>
+      <div class="body">
+        <a href="#/tip/${t.id}/${tip.cat}/${tip.id}" style="color:inherit;display:flex;flex-direction:column;gap:4px">
+          <span class="titel">${esc(tip.titel)}</span>
+          ${tip.info ? `<span class="info">${esc(tip.info)}</span>` : ''}
+          <span class="meta">${tip.label ? `<span class="pill ${esc(tip.soort || 'info')}">${esc(tip.label)}</span>` : ''}${tip.dag ? `<span class="pill info">${esc(fmt(tip.dag))}${tip.dagdeel ? ' · ' + esc(tip.dagdeel.toLowerCase()) : ''}</span>` : ''}</span>
+        </a>
+        ${linkjes(tip)}
+      </div>
       <button class="iconbtn ${tip.fav ? 'on' : ''}" data-action="fav" data-trip="${t.id}" data-id="${tip.id}" aria-label="${tip.fav ? 'Verwijder uit favorieten' : 'Bewaar als favoriet'}" aria-pressed="${!!tip.fav}">${tip.fav ? ICON.hartAan : ICON.hartUit}</button>
     </div>`;
 }
 
 const LEEG = {
-  doen: 'Bezienswaardigheden, activiteiten en dingen om te doen.',
-  eten: 'Lunch- en dinerplekken. Straks stelt Claude ze voor op basis van jullie route en wensen; Google Places controleert openingstijden en reviews.',
-  slapen: 'Verblijf en reserveringen. Geboekt? Zet het hier, dan staat het bij de reis.'
+  doen: 'Nog geen bezienswaardigheden of activiteiten.',
+  eten: 'Nog geen lunch- of dinerplekken.',
+  slapen: 'Nog geen verblijf. Geboekt? Zet het hier, dan staat het bij de reis.'
 };
+
+// Voorstellen van Claude per reis en soort, alleen in het geheugen tot je ze bewaart.
+const voorstellen = {};
+const ZOEK_TEKST = { doen: 'Zoek dingen om te doen', eten: 'Zoek lunch en diner', slapen: 'Zoek verblijf' };
+
+function zoekBlok(t, cat) {
+  const v = voorstellen[`${t.id}:${cat}`];
+  const kop = `
+    <form id="zoekform" class="card stack" data-trip="${t.id}" data-cat="${cat}">
+      <label class="lbl" for="zoekextra" style="margin:0">Tips laten voorstellen door Claude</label>
+      <input type="text" id="zoekextra" name="extra" placeholder="Optioneel, bijv. vegetarisch, dichtbij het theater" value="${esc(v && v.extra)}">
+      <button class="btn" type="submit" ${v && v.bezig ? 'disabled' : ''}>${v && v.bezig ? 'Claude zoekt… (± 30 seconden)' : ZOEK_TEKST[cat]}</button>
+      <span class="muted small">Elke plek wordt gecontroleerd met Google: bestaat hij, is hij open, waar ligt hij.</span>
+    </form>`;
+  if (!v || v.bezig) return kop;
+  if (v.fout) return kop + `<div class="note warm" role="alert">${esc(v.fout)}</div>`;
+  const kaarten = v.lijst.map((x, i) => `
+    <div class="card tip">
+      <div class="body">
+        <span class="titel">${esc(x.titel)}</span>
+        <span class="info">${esc(x.info)}</span>
+        <span class="meta"><span class="pill ${esc(x.soort)}">${esc(x.label)}</span>${x.dag ? `<span class="pill info">${esc(fmt(x.dag))}${x.dagdeel ? ' · ' + esc(x.dagdeel.toLowerCase()) : ''}</span>` : ''}</span>
+        ${linkjes(x)}
+      </div>
+      ${x.bewaard ? '<span class="pill ok" style="align-self:center">Bewaard</span>'
+        : `<button class="btn ghost" style="min-height:40px;align-self:center" data-action="bewaarVoorstel" data-trip="${t.id}" data-cat="${cat}" data-i="${i}">Bewaar</button>`}
+    </div>`).join('');
+  return kop + `
+    <div class="stack">
+      <div class="row between"><h3>Voorstellen</h3><button class="back" data-action="wisVoorstellen" data-trip="${t.id}" data-cat="${cat}" style="min-height:36px">Wissen</button></div>
+      ${v.lijst.length ? kaarten : '<p class="muted">Geen voorstellen die de controle doorstonden. Probeer het met een andere wens.</p>'}
+      ${v.afgevallen ? `<span class="muted small">${v.afgevallen} voorstel${v.afgevallen > 1 ? 'len' : ''} vielen af omdat Google ze niet kon vinden of ze gesloten zijn.</span>` : ''}
+    </div>`;
+}
 
 function scReis(t, tab) {
   const heroSub = [wanneer(t), wieTekst(t), t.vervoer].filter(Boolean).join(' · ');
@@ -239,7 +282,8 @@ function scReis(t, tab) {
   } else {
     const lijst = t.tips.filter((x) => x.cat === tab);
     inhoud = (lijst.length ? `<div class="stack">${lijst.map((x) => tipKaart(t, x)).join('')}</div>` : `<div class="card"><p class="muted" style="margin:0">${LEEG[tab]}</p></div>`)
-      + `<a class="btn dashed block" href="#/tip/${t.id}/${tab}">+ Tip toevoegen</a>`;
+      + `<a class="btn dashed block" href="#/tip/${t.id}/${tab}">+ Tip zelf toevoegen</a>`
+      + zoekBlok(t, tab);
   }
   return `${hero}<div class="tabs" role="tablist">${tabs}</div>${inhoud}${onder}`;
 }
@@ -389,6 +433,18 @@ document.addEventListener('click', async (e) => {
   }
   if (action === 'uitloggen') { await auth.uitloggen(); ik = null; go('#/'); return render(); }
   if (action === 'opnieuw') return render();
+  if (action === 'wisVoorstellen') { delete voorstellen[`${tripId}:${el.dataset.cat}`]; return render(); }
+  if (action === 'bewaarVoorstel') {
+    const v = voorstellen[`${tripId}:${el.dataset.cat}`];
+    const x = v && v.lijst[Number(el.dataset.i)];
+    if (!x || x.bewaard) return;
+    el.disabled = true;
+    const t = await store.getTrip(tripId);
+    t.tips.push({ id: uid(), fav: false, cat: x.cat, titel: x.titel, info: x.info, label: x.label, soort: x.soort, dag: x.dag, dagdeel: x.dagdeel, link: x.link, website: x.website, bron: 'claude' });
+    await store.saveTrip(t);
+    x.bewaard = true;
+    return render();
+  }
   if (action === 'overzetten') {
     el.disabled = true; el.textContent = 'Bezig met overzetten…';
     try { await overzetten(); return render(); }
@@ -499,6 +555,20 @@ async function verwerk(f) {
         : m;
       return show(scLogin(modus, nl, email), null);
     }
+  }
+  if (f.id === 'zoekform') {
+    const sleutel = `${f.dataset.trip}:${f.dataset.cat}`;
+    const extra = val('extra');
+    voorstellen[sleutel] = { bezig: true, extra };
+    render();
+    try {
+      const t = await store.getTrip(f.dataset.trip);
+      const r = await store.tips(t, f.dataset.cat, extra);
+      voorstellen[sleutel] = { extra, lijst: r.voorstellen || [], afgevallen: r.afgevallen || 0 };
+    } catch (err) {
+      voorstellen[sleutel] = { extra, fout: err.message || String(err) };
+    }
+    return render();
   }
   if (f.id === 'wwform') {
     try { await auth.nieuwWachtwoord(val('wachtwoord')); }
