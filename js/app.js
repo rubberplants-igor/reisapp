@@ -1,5 +1,5 @@
-import { store, uid } from './store.js';
-import { seedTrips } from './seed.js';
+import { store, uid } from './store.js?v=2';
+import { seedTrips } from './seed.js?v=2';
 
 const GEZIN = ['Igor', 'Sandra', 'Elize', 'Norah'];
 const VERVOER = ['Auto', 'Camper', 'Vliegen', 'Trein', 'Fiets'];
