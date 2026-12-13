@@ -1,5 +1,6 @@
-import { store, uid } from './store.js?v=2';
-import { seedTrips } from './seed.js?v=2';
+import { store, uid, auth } from './store.js?v=3';
+import { seedTrips } from './seed.js?v=3';
+import { lokaal, lokaalAanwezig, lokaalWissen } from './lokaal.js?v=3';
 
 const GEZIN = ['Igor', 'Sandra', 'Elize', 'Norah'];
 const VERVOER = ['Auto', 'Camper', 'Vliegen', 'Trein', 'Fiets'];
@@ -9,7 +10,8 @@ const BUDGET = ['Zuinig', 'Gemiddeld', 'Ruim'];
 const DAGDELEN = ['Ochtend', 'Lunch', 'Middag', 'Diner', 'Avond'];
 const CATS = [['doen', 'Doen'], ['eten', 'Eten'], ['slapen', 'Slapen']];
 const SOORTEN = [['ok', 'Groen (goed nieuws)'], ['let', 'Oranje (let op)'], ['nee', 'Rood (gaat niet)'], ['info', 'Grijs (info)']];
-const WHO_KEY = 'reisapp-who';
+let ik = null; // { email, naam } van wie er ingelogd is
+let herstelModus = false;
 
 const $app = document.getElementById('app');
 const $nav = document.getElementById('nav');
@@ -43,7 +45,7 @@ const wieTekst = (t) => {
   if (w.length === 2 && w.includes('Igor') && w.includes('Sandra')) return "Met z'n tweeën";
   return w.join(', ');
 };
-const getWho = () => localStorage.getItem(WHO_KEY);
+const getWho = () => (ik && ik.naam) || '';
 const go = (hash) => { location.hash = hash; };
 
 const ICON = {
@@ -60,14 +62,51 @@ const chips = (group, opties, gekozen, multi) =>
 const gekozenChips = (form, group) => [...form.querySelectorAll(`[data-group="${group}"] .chip[aria-pressed="true"]`)].map((b) => b.dataset.v);
 
 // ---------- schermen ----------
-function scWho() {
+function scLogin(modus = 'inloggen', melding = '', email = '') {
+  const titel = { inloggen: 'Inloggen', registreren: 'Account maken', vergeten: 'Wachtwoord vergeten' }[modus];
+  const knop = { inloggen: 'Inloggen', registreren: 'Account maken', vergeten: 'Stuur herstelmail' }[modus];
   return `
-    <div style="padding-top:24px" class="stack">
-      <h1>Wie ben jij?</h1>
-      <p class="muted">Dan weten we wie een reis of verhaal toevoegt. Later log je hier in met je eigen account.</p>
+    <div style="padding-top:32px" class="stack">
+      <h1>Reizen</h1>
+      <p class="muted">De reisapp van het gezin. Alleen Igor, Sandra, Elize en Norah kunnen inloggen.</p>
     </div>
-    <div class="who">${GEZIN.map((n) => `<button data-action="who" data-v="${n}">${n}</button>`).join('')}</div>`;
+    ${modus !== 'vergeten' ? `<div class="chips toggle2 grid2">
+      <button type="button" class="chip" data-action="loginModus" data-v="inloggen" aria-pressed="${modus === 'inloggen'}">Inloggen</button>
+      <button type="button" class="chip" data-action="loginModus" data-v="registreren" aria-pressed="${modus === 'registreren'}">Eerste keer</button>
+    </div>` : ''}
+    <form id="loginform" class="card stack" style="gap:14px" data-modus="${modus}">
+      <h2>${titel}</h2>
+      ${modus === 'registreren' ? '<p class="muted" style="margin:0">Gebruik het e-mailadres dat Igor heeft doorgegeven en kies zelf een wachtwoord.</p>' : ''}
+      <div><label class="lbl" for="le">E-mailadres</label><input type="email" id="le" name="email" autocomplete="username" value="${esc(email)}" required></div>
+      ${modus !== 'vergeten' ? `<div><label class="lbl" for="lw">Wachtwoord</label><input type="password" id="lw" name="wachtwoord" autocomplete="${modus === 'registreren' ? 'new-password' : 'current-password'}" minlength="8" required></div>` : ''}
+      ${melding ? `<div class="note warm" role="alert">${esc(melding)}</div>` : ''}
+      <button class="btn block" type="submit">${knop}</button>
+    </form>
+    ${modus === 'vergeten'
+      ? '<button class="back" data-action="loginModus" data-v="inloggen">← Terug naar inloggen</button>'
+      : '<button class="back" data-action="loginModus" data-v="vergeten">Wachtwoord vergeten?</button>'}`;
 }
+
+function scNieuwWachtwoord(melding = '') {
+  return `
+    <h1 style="padding-top:32px">Nieuw wachtwoord</h1>
+    <form id="wwform" class="card stack" style="gap:14px">
+      <div><label class="lbl" for="nw">Kies een nieuw wachtwoord</label><input type="password" id="nw" name="wachtwoord" autocomplete="new-password" minlength="8" required></div>
+      ${melding ? `<div class="note warm" role="alert">${esc(melding)}</div>` : ''}
+      <button class="btn block" type="submit">Opslaan</button>
+    </form>`;
+}
+
+const scGeenToegang = () => `
+  <h1 style="padding-top:32px">Geen toegang</h1>
+  <p class="muted">Dit account staat niet op de gezinslijst. Vraag Igor om je e-mailadres toe te voegen.</p>
+  <button class="btn ghost" data-action="uitloggen">Uitloggen</button>`;
+
+const scFout = (tekst) => `
+  <h1 style="padding-top:32px">Er ging iets mis</h1>
+  <div class="note warm">${esc(tekst)}</div>
+  <p class="muted">Controleer je internetverbinding en probeer het opnieuw.</p>
+  <button class="btn" data-action="opnieuw">Opnieuw proberen</button>`;
 
 function scReizen(trips) {
   const kaart = (t) => t.bestemming ? `
@@ -83,8 +122,12 @@ function scReizen(trips) {
   return `
     <div class="row between" style="padding-top:20px">
       <div><div class="muted">Ingelogd als</div><h1>Hoi ${esc(getWho())}</h1></div>
-      <button class="btn ghost" data-action="wissel" style="min-height:40px">Wissel</button>
+      <button class="btn ghost" data-action="uitloggen" style="min-height:40px">Uitloggen</button>
     </div>
+    ${lokaalAanwezig() ? `<div class="note soft stack">
+      <span>Op deze telefoon staan nog reizen of verhalen uit de eerste versie. Zet ze over, dan ziet het hele gezin ze.</span>
+      <button class="btn" data-action="overzetten" id="overzetKnop">Overzetten</button>
+    </div>` : ''}
     <h2>Jullie reizen</h2>
     <div class="stack">${trips.length ? trips.map(kaart).join('') : '<p class="muted">Nog geen reizen.</p>'}</div>
     <a class="btn dashed block" href="#/nieuw">+ Nieuwe reis</a>`;
@@ -247,7 +290,7 @@ function scDagboek(t, moments) {
         </div>
       </article>`).join('')}</div>` : '<div class="card"><p class="muted" style="margin:0">Nog geen momenten. Voeg een foto met een paar zinnen toe.</p></div>'}
     <a class="btn block" href="#/moment/${t.id}">+ Moment toevoegen</a>
-    <p class="muted small">Voor nu staan foto's en verhalen alleen op dit toestel. In de volgende stap delen jullie ze met het hele gezin, en met familie via een privélink.</p>`;
+    <p class="muted small">Foto's en verhalen zijn zichtbaar voor het hele gezin. Delen met familie via een privélink volgt.</p>`;
 }
 
 function scMoment(t, m) {
@@ -295,10 +338,17 @@ async function show(html, nav) {
 }
 
 async function render() {
-  const who = getWho();
-  if (!who) return show(scWho(), null);
+  try { return await route(); }
+  catch (err) { return show(scFout(err && err.message ? err.message : String(err)), null); }
+}
+
+async function route() {
+  if (herstelModus) return show(scNieuwWachtwoord(), null);
+  if (!(await auth.sessie())) { ik = null; return show(scLogin(), null); }
+  if (!ik) ik = await auth.ik();
+  if (!ik || !ik.naam) return show(scGeenToegang(), null);
   if (!(await store.isSeeded())) {
-    for (const t of seedTrips(who)) await store.saveTrip(t);
+    for (const t of seedTrips(getWho())) await store.saveTrip(t);
     await store.markSeeded();
   }
   const [r, a, b, c] = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
@@ -333,8 +383,18 @@ document.addEventListener('click', async (e) => {
   const el = e.target.closest('[data-action]');
   if (!el) return;
   const { action, v, id, trip: tripId } = el.dataset;
-  if (action === 'who') { localStorage.setItem(WHO_KEY, v); go('#/'); return render(); }
-  if (action === 'wissel') { localStorage.removeItem(WHO_KEY); return render(); }
+  if (action === 'loginModus') {
+    const email = (document.getElementById('le') || {}).value || '';
+    return show(scLogin(v, '', email), null);
+  }
+  if (action === 'uitloggen') { await auth.uitloggen(); ik = null; go('#/'); return render(); }
+  if (action === 'opnieuw') return render();
+  if (action === 'overzetten') {
+    el.disabled = true; el.textContent = 'Bezig met overzetten…';
+    try { await overzetten(); return render(); }
+    catch (err) { el.disabled = false; el.textContent = 'Overzetten'; alert('Overzetten lukte niet: ' + err.message); }
+    return;
+  }
   if (action === 'chip') {
     const groep = el.closest('[data-group]');
     if (groep.dataset.multi === '1') el.setAttribute('aria-pressed', el.getAttribute('aria-pressed') !== 'true');
@@ -378,10 +438,74 @@ document.addEventListener('change', (e) => {
 });
 
 document.addEventListener('submit', async (e) => {
-  const f = e.target;
   e.preventDefault();
+  const knop = e.target.querySelector('button[type=submit]');
+  if (knop) knop.disabled = true;
+  try { await verwerk(e.target); }
+  catch (err) { alert('Dat lukte niet: ' + (err && err.message ? err.message : err)); }
+  finally { if (knop && knop.isConnected && knop.id !== 'momentSave') knop.disabled = false; }
+});
+
+async function overzetten() {
+  const oud = await lokaal.listTrips();
+  const bestaand = await store.listTrips();
+  for (const t of oud) {
+    const zelfde = bestaand.find((b) => b.titel.toLowerCase() === t.titel.toLowerCase());
+    const doelId = zelfde ? zelfde.id : t.id;
+    if (!zelfde) await store.saveTrip(t);
+    else {
+      const extra = t.tips.filter((x) => !zelfde.tips.some((y) => y.titel.toLowerCase() === x.titel.toLowerCase()));
+      if (extra.length) { zelfde.tips.push(...extra); await store.saveTrip(zelfde); }
+    }
+    for (const m of await lokaal.listMoments(t.id)) {
+      if (m.fotoId) {
+        const blob = await lokaal.fotoGet(m.fotoId);
+        if (blob) await store.fotoPut(m.fotoId, blob); else m.fotoId = null;
+      }
+      await store.saveMoment({ ...m, tripId: doelId });
+    }
+  }
+  await lokaalWissen();
+}
+
+async function verwerk(f) {
   const fd = new FormData(f);
   const val = (k) => String(fd.get(k) || '').trim();
+
+  if (f.id === 'loginform') {
+    const modus = f.dataset.modus;
+    const email = val('email').toLowerCase();
+    try {
+      if (modus === 'vergeten') {
+        await auth.vergeten(email);
+        return show(scLogin('inloggen', 'Als dit adres bij het gezin hoort, staat er een mail met een herstellink klaar. Open die op deze telefoon.', email), null);
+      }
+      if (modus === 'registreren') {
+        const direct = await auth.registreren(email, val('wachtwoord'));
+        if (!direct) return show(scLogin('inloggen', 'Bevestig eerst je e-mailadres via de mail die je net kreeg, en log daarna hier in.', email), null);
+      } else {
+        await auth.inloggen(email, val('wachtwoord'));
+      }
+      ik = null;
+      go('#/');
+      return render();
+    } catch (err) {
+      const m = String(err.message || err);
+      const nl = /invalid login/i.test(m) ? 'E-mailadres of wachtwoord klopt niet.'
+        : /already registered/i.test(m) ? 'Voor dit adres bestaat al een account. Log in, of kies "Wachtwoord vergeten?".'
+        : /geen toegang|database error saving new user/i.test(m) ? 'Dit e-mailadres staat niet op de gezinslijst.'
+        : /email not confirmed/i.test(m) ? 'Bevestig eerst je e-mailadres via de mail die je kreeg.'
+        : /password/i.test(m) ? 'Kies een wachtwoord van minstens 8 tekens.'
+        : m;
+      return show(scLogin(modus, nl, email), null);
+    }
+  }
+  if (f.id === 'wwform') {
+    try { await auth.nieuwWachtwoord(val('wachtwoord')); }
+    catch (err) { return show(scNieuwWachtwoord('Dat lukte niet: ' + err.message), null); }
+    herstelModus = false; ik = null; go('#/');
+    return render();
+  }
 
   if (f.id === 'tripform') {
     const bestaand = f.dataset.id ? await store.getTrip(f.dataset.id) : null;
@@ -435,7 +559,12 @@ document.addEventListener('submit', async (e) => {
       alert('Opslaan lukte niet: ' + (err && err.message ? err.message : err));
     }
   }
-});
+}
 
+auth.opHerstel(() => { herstelModus = true; render(); });
 window.addEventListener('hashchange', render);
 render();
+window.addEventListener('unhandledrejection', (e) => {
+  const r = e.reason;
+  alert('Dat lukte niet: ' + (r && r.message ? r.message : r));
+});

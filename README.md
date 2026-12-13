@@ -6,14 +6,19 @@ Gebruik op de iPhone: open de site in Safari → Deel → **Zet op beginscherm**
 
 ## Stand
 
-**Fase 1 (nu):** werkt helemaal op het eigen toestel. Reizen, tips en verhalen staan in de browser (localStorage), foto's in IndexedDB. Er staat nog niets online behalve de code.
+**Nu:** inloggen per gezinslid en gedeelde reizen, tips, planning en dagboek met foto's via Supabase (gratis versie). Alleen e-mailadressen op de gezinslijst kunnen een account maken; de toegangsregels staan in `supabase/schema.sql`.
 
-**Fase 2 (volgt):** Supabase voor logins per gezinslid, gedeelde reizen en foto's, en een privélink voor familie. Tips en ideeën via Claude, gecontroleerd met Google Places, via een serverfunctie. Sleutels staan nooit in deze repo.
+**Volgt:** privélink voor familie, en tips en ideeën via Claude, gecontroleerd met Google Places, via een serverfunctie. Geheime sleutels staan nooit in deze repo (de publishable key in `js/config.js` is bedoeld om openbaar te zijn).
+
+Een GitHub Action (`.github/workflows/wekker.yml`) roept het project om de drie dagen aan, zodat het gratis project niet in slaap valt.
 
 ## Opbouw
 
 - `index.html`: de pagina
 - `css/app.css`: opmaak
 - `js/app.js`: schermen en acties (routes via `#/…`)
-- `js/store.js`: gegevenslaag; in fase 2 gaat alleen dit bestand naar Supabase
+- `js/store.js`: gegevenslaag en inloggen (Supabase)
+- `js/lokaal.js`: oude opslag op het toestel, alleen nog om gegevens over te zetten
+- `js/config.js`: openbare projectgegevens Supabase
+- `supabase/schema.sql`: tabellen, foto-opslag en toegangsregels (eenmalig in de SQL Editor)
 - `js/seed.js`: startgegevens bij het eerste gebruik
