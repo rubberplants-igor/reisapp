@@ -40,6 +40,7 @@ button { cursor: pointer; }
 
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 14px 16px; }
 a.card, button.card { display: block; width: 100%; text-align: left; color: var(--ink); }
+a.card.row, button.card.row { display: flex; }
 .trip { padding: 0; overflow: hidden; }
 .trip .band { background: var(--accent); color: #fff; padding: 16px 18px 14px; }
 .trip .band .when { font-size: 13px; opacity: .92; }
